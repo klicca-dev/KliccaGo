@@ -11,7 +11,7 @@ import {
   View,
 } from 'react-native';
 import { supabase } from '../lib/supabase';
-
+import { useRoleGuard } from '../useRoleGuard';
 const ACCEPT_WINDOW_SEC = 60;
 const START_WINDOW_SEC = 120;
 const MAX_RELEASES = 3;
@@ -44,7 +44,7 @@ export default function DriverScreen() {
   const [now, setNow] = useState(() => Date.now());
 const [roleChecked, setRoleChecked] = useState(false);
 const [userRole, setUserRole] = useState<string | null>(null);
-
+const { checking: authChecking, authorized } = useRoleGuard(['driver', 'admin']);
 useEffect(() => {
   const timer = setInterval(() => setNow(Date.now()), 1000);
   return () => clearInterval(timer);
