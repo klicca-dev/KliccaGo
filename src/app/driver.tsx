@@ -1,14 +1,14 @@
 import { router } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import {
-    ActivityIndicator,
-    Alert,
-    Pressable,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    View,
+  ActivityIndicator,
+  Alert,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
 } from 'react-native';
 import { supabase } from '../lib/supabase';
 
@@ -44,6 +44,11 @@ export default function DriverScreen() {
   const [now, setNow] = useState(() => Date.now());
 const [roleChecked, setRoleChecked] = useState(false);
 const [userRole, setUserRole] = useState<string | null>(null);
+
+useEffect(() => {
+  const timer = setInterval(() => setNow(Date.now()), 1000);
+  return () => clearInterval(timer);
+}, []);
  useEffect(() => {
     let active = true;
 
