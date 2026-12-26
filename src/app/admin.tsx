@@ -11,41 +11,57 @@ import {
 } from 'react-native';
 import { supabase } from '../lib/supabase';
 
-type TripStatus =
-  | 'searching'
-  | 'accepted'
-  | 'in_progress'
-  | 'completed'
-  | 'cancelled'
-  | string;
-
-type AdminTripRow = {
+type AdminTripRow = Record<string, unknown> & {
   id: string;
-  service_type?: string | null;
-  service?: string | null;
-  origin?: string | null;
-  destination?: string | null;
-  payment_method?: string | null;
-  fare?: number | string | null;
-  price?: number | string | null;
-  status?: TripStatus | null;
+  status?: string | null;
   retry_count?: number | null;
   created_at?: string | null;
 };
 
 type FilterKey = 'all' | 'active' | 'completed' | 'cancelled';
 
-const ACTIVE_STATUSES = new Set(['searching', 'accepted', 'in_progress']);
+function pickString(row: AdminTripRow, keys: string[], fallback = '—'): string {
+  for (const key of keys) {
+    const val = row[key];
+    if (typeof val === 'string' && val.trim().length > 0) return val.trim();
+  }
+  return fallback;
+}
+
+function normalizeStatus(status?: string | null): string {
+  return (status ?? '').toString().trim().toLowerCase();
+}
+
+function isActiveStatus(status?: string | null): boolean {
+  return [
+    'searching',
+    'buscando',
+    'accepted',
+    'aceptado',
+    'in_progress',
+    'en_curso',
+    'en curso',
+    'active',
+  ].includes(normalizeStatus(status));
+}
+
+function isCompletedStatus(status?: string | null): boolean {
+  return ['completed', 'finalizado', 'completado'].includes(normalizeStatus(status));
+}
+
+function isCancelledStatus(status?: string | null): boolean {
+  return ['cancelled', 'canceled', 'cancelado'].includes(normalizeStatus(status));
+}
 
 function normalizeService(row: AdminTripRow): string {
-  const raw = (row.service_type ?? row.service ?? 'Moto').toString().toLowerCase();
+  const raw = pickString(row, ['service_type', 'service', 'vehicle_type', 'type'], 'Moto').toLowerCase();
   if (raw.includes('car') || raw.includes('carro')) return 'Carro';
   if (raw.includes('deliv')) return 'Delivery';
   return 'Moto';
 }
 
 function normalizePayment(row: AdminTripRow): string {
-  const raw = (row.payment_method ?? 'Efectivo').toString().toLowerCase();
+  const raw = pickString(row, ['payment_method', 'payment', 'metodo_pago'], 'Efectivo').toLowerCase();
   if (raw.includes('movil') || raw.includes('móvil') || raw.includes('pago')) {
     return 'Pago Móvil';
   }
@@ -54,26 +70,35 @@ function normalizePayment(row: AdminTripRow): string {
 }
 
 function getFareNumber(row: AdminTripRow): number {
-  const raw = row.fare ?? row.price ?? 0;
-  const parsed = typeof raw === 'number' ? raw : Number(raw);
-  return Number.isFinite(parsed) ? parsed : 0;
+  for (const key of ['fare', 'price', 'amount', 'total', 'monto']) {
+    const raw = row[key];
+    if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+    if (typeof raw === 'string') {
+      const parsed = Number(raw.replace(/[^0-9.-]/g, ''));
+      if (Number.isFinite(parsed)) return parsed;
+    }
+  }
+  return 0;
 }
 
 function getStatusMeta(status?: string | null): { label: string; color: string; bg: string } {
-  switch (status) {
-    case 'searching':
-      return { label: 'Buscando', color: '#60A5FA', bg: 'rgba(59, 130, 246, 0.18)' };
-    case 'accepted':
+  const s = normalizeStatus(status);
+  if (isActiveStatus(s)) {
+    if (s.includes('accept') || s.includes('acept')) {
       return { label: 'Aceptado', color: '#FBBF24', bg: 'rgba(245, 158, 11, 0.18)' };
-    case 'in_progress':
+    }
+    if (s.includes('progress') || s.includes('curso')) {
       return { label: 'En curso', color: '#34D399', bg: 'rgba(16, 185, 129, 0.18)' };
-    case 'completed':
-      return { label: 'Finalizado', color: '#4ADE80', bg: 'rgba(34, 197, 94, 0.18)' };
-    case 'cancelled':
-      return { label: 'Cancelado', color: '#F87171', bg: 'rgba(239, 68, 68, 0.18)' };
-    default:
-      return { label: status || 'Pendiente', color: '#94A3B8', bg: 'rgba(148, 163, 184, 0.18)' };
+    }
+    return { label: 'Buscando', color: '#60A5FA', bg: 'rgba(59, 130, 246, 0.18)' };
   }
+  if (isCompletedStatus(s)) {
+    return { label: 'Finalizado', color: '#4ADE80', bg: 'rgba(34, 197, 94, 0.18)' };
+  }
+  if (isCancelledStatus(s)) {
+    return { label: 'Cancelado', color: '#F87171', bg: 'rgba(239, 68, 68, 0.18)' };
+  }
+  return { label: status || 'Pendiente', color: '#94A3B8', bg: 'rgba(148, 163, 184, 0.18)' };
 }
 
 export default function AdminScreen() {
@@ -123,12 +148,14 @@ export default function AdminScreen() {
     let revenue = 0;
 
     for (const trip of trips) {
-      const st = trip.status ?? '';
-      if (ACTIVE_STATUSES.has(st)) active += 1;
-      else if (st === 'completed') {
+      if (isActiveStatus(trip.status)) {
+        active += 1;
+      } else if (isCompletedStatus(trip.status)) {
         completed += 1;
         revenue += getFareNumber(trip);
-      } else if (st === 'cancelled') cancelled += 1;
+      } else if (isCancelledStatus(trip.status)) {
+        cancelled += 1;
+      }
     }
 
     return {
@@ -141,15 +168,9 @@ export default function AdminScreen() {
   }, [trips]);
 
   const filteredTrips = useMemo(() => {
-    if (filter === 'active') {
-      return trips.filter((t) => ACTIVE_STATUSES.has(t.status ?? ''));
-    }
-    if (filter === 'completed') {
-      return trips.filter((t) => t.status === 'completed');
-    }
-    if (filter === 'cancelled') {
-      return trips.filter((t) => t.status === 'cancelled');
-    }
+    if (filter === 'active') return trips.filter((t) => isActiveStatus(t.status));
+    if (filter === 'completed') return trips.filter((t) => isCompletedStatus(t.status));
+    if (filter === 'cancelled') return trips.filter((t) => isCancelledStatus(t.status));
     return trips;
   }, [trips, filter]);
 
@@ -252,6 +273,8 @@ export default function AdminScreen() {
           const service = normalizeService(trip);
           const payment = normalizePayment(trip);
           const fare = getFareNumber(trip);
+          const origin = pickString(trip, ['origin', 'origin_text', 'pickup', 'origen']);
+          const destination = pickString(trip, ['destination', 'destination_text', 'dropoff', 'destino']);
 
           return (
             <View key={trip.id} style={styles.tripCard}>
@@ -264,8 +287,8 @@ export default function AdminScreen() {
                 </View>
               </View>
 
-              <Text style={styles.tripMeta}>Origen: {trip.origin || '—'}</Text>
-              <Text style={styles.tripMeta}>Destino: {trip.destination || '—'}</Text>
+              <Text style={styles.tripMeta}>Origen: {origin}</Text>
+              <Text style={styles.tripMeta}>Destino: {destination}</Text>
               <Text style={styles.tripMeta}>
                 Pago: {payment} · Reintentos: {trip.retry_count ?? 0}/3
               </Text>
