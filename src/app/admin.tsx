@@ -10,6 +10,7 @@ import {
     View,
 } from 'react-native';
 import { supabase } from '../lib/supabase';
+import { useRoleGuard } from '../useRoleGuard';
 
 type AdminTripRow = Record<string, unknown> & {
   id: string;
@@ -103,6 +104,7 @@ function getStatusMeta(status?: string | null): { label: string; color: string; 
 
 export default function AdminScreen() {
   const router = useRouter();
+  const { checking: authChecking, authorized } = useRoleGuard(['admin']);
   const [trips, setTrips] = useState<AdminTripRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -134,12 +136,13 @@ export default function AdminScreen() {
   }, []);
 
   useEffect(() => {
+    if (!authorized) return;
     loadTrips();
     const interval = setInterval(() => {
       loadTrips(false);
     }, 3000);
     return () => clearInterval(interval);
-  }, [loadTrips]);
+  }, [authorized, loadTrips]);
 
   const stats = useMemo(() => {
     let active = 0;
@@ -173,6 +176,14 @@ export default function AdminScreen() {
     if (filter === 'cancelled') return trips.filter((t) => isCancelledStatus(t.status));
     return trips;
   }, [trips, filter]);
+
+  if (authChecking || !authorized) {
+    return (
+      <View style={styles.centerBox}>
+        <ActivityIndicator size="large" color="#38BDF8" />
+      </View>
+    );
+  }
 
   return (
     <ScrollView
